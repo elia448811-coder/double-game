@@ -48,7 +48,7 @@ jobs:
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          npx --yes firebase-tools@15.31.0 emulators:exec --only firestore,auth --project demo-double-game --config firebase.rules-test.json "npm run test:rules && node scripts/check-registration-emulators.mjs"
+          npx --yes firebase-tools@15.31.0 emulators:exec --only firestore,auth --project demo-double-game --config firebase.rules-test.json "npm run test:rules && node scripts/check-registration-emulators.mjs && node scripts/test-room-api-emulators.mjs"
 
       - name: Typecheck + build
         run: npm run build

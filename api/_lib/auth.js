@@ -35,7 +35,16 @@ export function resolveRequestOrigin(req) {
 }
 
 /** Strict allowlist — an Origin is echoed only after exact normalized matching. */
-export function cors(req, methods) {
+function allowedOrigins() {
+  return parseAllowedOrigins(process.env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGIN);
+}
+
+export function gameApiOrigins() {
+  return process.env.GAME_API_ALLOWED_ORIGINS ? parseAllowedOrigins(process.env.GAME_API_ALLOWED_ORIGINS) :
+    [...allowedOrigins().filter(origin => origin !== 'https://couple-spin.vercel.app'), 'https://couple-spin-dd845.web.app'];
+}
+
+export function cors(req, methods, origins = allowedOrigins()) {
   const allowedMethods = configuredMethods(methods);
   const headers = {
     'Access-Control-Allow-Methods': allowedMethods.join(', '),
@@ -45,14 +54,18 @@ export function cors(req, methods) {
     'Cache-Control': 'no-store',
   };
   const origin = resolveRequestOrigin(req);
-  if (origin && parseAllowedOrigins(process.env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGIN).includes(origin)) {
+  if (origin && origins.includes(origin)) {
     headers['Access-Control-Allow-Origin'] = origin;
   }
   return headers;
 }
 
-export function isOriginAllowed(req) {
-  return coreOriginAllowed(req.headers.origin, parseAllowedOrigins(process.env.ALLOWED_ORIGINS || process.env.ALLOWED_ORIGIN));
+export function isOriginAllowed(req, origins = allowedOrigins()) {
+  return coreOriginAllowed(req.headers.origin, origins);
+}
+
+export function gameApiOriginAllowed(req, origins) {
+  return req.headers.origin === undefined || origins.includes(req.headers.origin);
 }
 
 export function json(res, status, data, headers = {}) {

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { getAuth } from 'firebase-admin/auth';
 import identity from '../shared/admin-identity.json' with { type: 'json' };
 import { isValidUsername, normalizeUsername, usernameToEmail } from '../shared/usernames.mjs';
-import { cors, isOriginAllowed, json, methodNotAllowed, readBody, MAX_BODY_BYTES } from './_lib/auth.js';
+import { cors, gameApiOriginAllowed, gameApiOrigins, json, methodNotAllowed, readBody, MAX_BODY_BYTES } from './_lib/auth.js';
 import { networkFor } from './_lib/client-network.js';
 import { getServerFirebaseApp, getServerFirestore } from './_lib/firebase-admin.js';
 
@@ -74,7 +74,7 @@ async function createAccount(auth, db, input, req) {
       tx.set(profile, {
         uid: user.uid, username, displayName, partnerDisplayName: 'שחקן 2', avatar: '💜',
         createdAtMs: now, lastSeenMs: now, updatedAtMs: now, schemaVersion: 1,
-        lastRoomId: null, gamesPlayed: 0, approved, banned: false, adminNote: '',
+        lastRoomId: null, gamesPlayed: 0, approved, banned: false,
       });
     });
   } catch (failure) {
@@ -90,8 +90,9 @@ async function createAccount(auth, db, input, req) {
 
 export default async function handler(req, res) {
   const methods = ['POST', 'OPTIONS'];
-  const headers = cors(req, methods);
-  if (!isOriginAllowed(req)) return json(res, 403, { error: 'origin_forbidden' }, headers);
+  const origins = gameApiOrigins();
+  const headers = cors(req, methods, origins);
+  if (!gameApiOriginAllowed(req, origins)) return json(res, 403, { error: 'origin_forbidden' }, headers);
   if (req.method === 'OPTIONS') { res.writeHead(204, headers); return res.end(); }
   if (req.method !== 'POST') return methodNotAllowed(res, methods, headers);
   let body;

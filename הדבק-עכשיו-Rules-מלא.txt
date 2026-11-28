@@ -188,9 +188,17 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Root user account document
+    // Administrator notes are private, including during migration from old profiles.
+    match /adminUserNotes/{userId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && request.resource.data.keys().hasOnly(['note'])
+        && request.resource.data.note is string && request.resource.data.note.size() <= 200;
+    }
+
     match /users/{userId} {
-      allow read: if isEmailSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+      allow get: if isAdmin() || (isEmailSignedIn() && request.auth.uid == userId
+        && (!exists(/databases/$(database)/documents/users/$(userId)) || resource.data.get('adminNote', '') == ''));
       allow create: if isEmailSignedIn() && (
         (
           request.auth.uid == userId
@@ -201,6 +209,7 @@ service cloud.firestore {
         || (
           isAdmin()
           && request.resource.data.uid == userId
+          && request.resource.data.get('adminNote', '') == ''
           && request.resource.data.displayName is string
           && request.resource.data.displayName.size() > 0
           && request.resource.data.displayName.size() <= 32
@@ -223,6 +232,7 @@ service cloud.firestore {
           )
           || (
             isAdmin()
+            && (unchanged('adminNote') || request.resource.data.get('adminNote', '') == '')
             // Sole admin account cannot be banned / unapproved via rules.
             && !(userId == 'tpbKWXtXWFapFC7Fd80Wd4IMqxC2'
               && (
@@ -255,6 +265,16 @@ service cloud.firestore {
     }
 
     // Admission, code reservations, counters and event writes belong to the room API.
+    match /users/{userId}/coupleSpinBackup/{name} {
+      function ownBackup() {
+        return isActiveAccount() && request.auth.uid == userId && name in ['bundle', 'activeGame'];
+      }
+      allow get, delete: if ownBackup();
+      allow create, update: if ownBackup() && request.resource.data.keys().hasOnly(['payload', 'updatedAtMs', 'updatedAt'])
+        && request.resource.data.payload is string && request.resource.data.payload.toUtf8().size() <= 700000
+        && request.resource.data.updatedAtMs is int && request.resource.data.updatedAt == request.time;
+    }
+
     match /rooms/{roomId} {
       allow get: if isActiveAccount() && roomResourceActive()
         && (resource.data.hostUid == request.auth.uid || resource.data.partnerUid == request.auth.uid);

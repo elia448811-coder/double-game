@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildFinishedGame } from '../src/utils/gameFinish';
 import { createTestGameState } from '../src/utils/gameSimulator';
 import handler from '../api/rooms.js';
+import accounts from '../api/accounts.js';
 import { networkFor } from '../api/_lib/client-network.js';
 import { RoomError, validRoomRequest } from '../api/_lib/rooms.js';
 
@@ -31,6 +32,17 @@ describe('room API', () => {
   });
   afterEach(() => vi.unstubAllEnvs());
   const join = { action: 'join', code: '12345678', name: 'Guest' };
+
+  it('allows preflights from the owned Firebase site on both game APIs', async () => {
+    for (const route of [handler, accounts]) {
+      const origin = 'https://couple-spin-dd845.web.app';
+      const res = { setHeader() {}, writeHead: vi.fn(), end() {} };
+      await route({ method: 'OPTIONS', headers: { origin } }, res);
+      expect(res.writeHead).toHaveBeenCalledWith(204, expect.objectContaining({ 'Access-Control-Allow-Origin': origin }));
+      await route({ method: 'OPTIONS', headers: { origin: 'null' } }, res);
+      expect(res.statusCode).toBe(403);
+    }
+  });
 
   it('checks Firebase revocation and persistent budgets before resolving the invite', async () => {
     expect(await call(join)).toEqual([200, { ok: true, roomId: 'example-room' }]);

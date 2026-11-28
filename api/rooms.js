@@ -1,7 +1,7 @@
 import { networkFor } from './_lib/client-network.js';
 import { getServerFirebaseApp, getServerFirestore } from './_lib/firebase-admin.js';
 import { getAuth } from 'firebase-admin/auth';
-import { cors, isOriginAllowed, json, methodNotAllowed } from './_lib/auth.js';
+import { cors, gameApiOriginAllowed, gameApiOrigins, json, methodNotAllowed } from './_lib/auth.js';
 import { appendEvent, closeRoom, consumeAdmission, createRoom, joinRoom, MAX_PAYLOAD_BYTES, RoomError, validRoomRequest } from './_lib/rooms.js';
 
 async function readRequest(req) {
@@ -29,8 +29,9 @@ async function readRequest(req) {
 
 export default async function handler(req, res) {
   const methods = ['POST', 'OPTIONS'];
-  const headers = cors(req, methods);
-  if (!isOriginAllowed(req)) return json(res, 403, { ok: false, error: 'origin_forbidden' }, headers);
+  const origins = gameApiOrigins();
+  const headers = cors(req, methods, origins);
+  if (!gameApiOriginAllowed(req, origins)) return json(res, 403, { ok: false, error: 'origin_forbidden' }, headers);
   if (req.method === 'OPTIONS') { res.writeHead(204, headers); return res.end(); }
   if (req.method !== 'POST') return methodNotAllowed(res, methods, headers);
 

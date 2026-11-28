@@ -140,7 +140,6 @@ export async function ensureUserProfile(
     // First profile create: non-admin always pending (Rules enforce approved!=true on self-create).
     payload.approved = isSoleAdminUid(user.uid);
     payload.banned = false;
-    payload.adminNote = '';
   }
   await setDoc(ref, payload, { merge: true });
   if (!active) return next;

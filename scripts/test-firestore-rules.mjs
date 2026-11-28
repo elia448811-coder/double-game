@@ -10,7 +10,7 @@ import { getFirestore as getServerStore } from 'firebase-admin/firestore';
 import { sweepRoomRetention } from '../api/_lib/room-retention.js';
 import { appendEvent, consumeAdmission, createRoom, joinRoom, closeRoom, validRoomRequest } from '../api/_lib/rooms.js';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, collection, limit, limitToLast, orderBy, query, where, setDoc, updateDoc, writeBatch, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocs, collection, limit, limitToLast, orderBy, query, where, setDoc, updateDoc, writeBatch, deleteDoc, serverTimestamp } from 'firebase/firestore';
 
 if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error('Start the Firestore emulator before running this test.');
 const environment = await initializeTestEnvironment({
@@ -86,6 +86,32 @@ try {
       await assertFails(updateDoc(doc(db, 'users', 'pending'), { approved: true }));
       await assertFails(setDoc(doc(db, 'config', 'app'), { registrationEnabled: true, updatedBy: 'different-uid' }));
     }
+  });
+  await check('only the administrator can read or store private account notes', async () => {
+    const admin = auth(adminIdentity.uid);
+    const privateNote = doc(admin, 'adminUserNotes', 'host');
+    await assertSucceeds(setDoc(privateNote, { note: 'review' }));
+    await assertSucceeds(getDoc(privateNote));
+    await assertFails(getDoc(doc(host, 'adminUserNotes', 'host')));
+    await assertFails(setDoc(doc(host, 'adminUserNotes', 'host'), { note: 'edit' }));
+    await assertFails(updateDoc(doc(admin, 'users', 'host'), { adminNote: 'review' }));
+    await environment.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'users', 'legacy-note'), { uid: 'legacy-note', adminNote: 'review' });
+    });
+    await assertFails(getDoc(doc(auth('legacy-note'), 'users', 'legacy-note')));
+    await assertSucceeds(getDoc(doc(admin, 'users', 'legacy-note')));
+  });
+  await check('isolated couple-spin backups validate owner, name, size and timestamp', async () => {
+    const path = ['users', 'host', 'coupleSpinBackup', 'bundle'];
+    const value = { payload: '{}', updatedAtMs: now, updatedAt: serverTimestamp() };
+    await assertSucceeds(setDoc(doc(host, ...path), value));
+    await assertSucceeds(getDoc(doc(host, ...path)));
+    await assertFails(getDoc(doc(partner, ...path)));
+    await assertFails(setDoc(doc(host, ...path), { ...value, payload: 'א'.repeat(350001) }));
+    await assertFails(setDoc(doc(host, ...path), { ...value, extra: true }));
+    await assertFails(setDoc(doc(host, 'users/host/coupleSpinBackup/other'), value));
+    await assertFails(setDoc(doc(auth('pending'), 'users/pending/coupleSpinBackup/bundle'), value));
+    await assertSucceeds(deleteDoc(doc(host, ...path)));
   });
   for (const uid of ['pending', 'banned', 'legacy', 'missing']) {
     await check(uid + ' can check its root status but cannot update the root or access private cloud documents', async () => {
