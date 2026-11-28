@@ -25,7 +25,8 @@ it('binds Auth and Firestore to the configured project and the same short-lived 
     expect(getServerFirebaseApp()).toBe(app);
     getVercelOidcToken.mockResolvedValue('simulated-subject');
     await expect(config.subject_token_supplier.getSubjectToken()).resolves.toBe('simulated-subject');
-    expect(getVercelOidcToken).toHaveBeenCalledWith({ audience: '//iam.googleapis.com/' + provider });
+    expect(config.audience).toBe('//iam.googleapis.com/' + provider);
+    expect(getVercelOidcToken).toHaveBeenCalledWith({ audience: 'https://iam.googleapis.com/' + provider });
     vi.spyOn(client, 'getAccessToken').mockResolvedValue({ token: 'simulated-access' });
     client.credentials.expiry_date = Date.now() + 90000;
     const token = await app.options.credential.getAccessToken();

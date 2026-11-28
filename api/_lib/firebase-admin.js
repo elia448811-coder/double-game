@@ -21,7 +21,7 @@ function federatedClient(projectId) {
     subject_token_type: 'urn:ietf:params:oauth:token-type:jwt',
     token_url: 'https://sts.googleapis.com/v1/token',
     service_account_impersonation_url: 'https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/' + encodeURIComponent(serviceAccount) + ':generateAccessToken',
-    subject_token_supplier: { getSubjectToken: () => getVercelOidcToken({ audience }) },
+    subject_token_supplier: { getSubjectToken: () => getVercelOidcToken({ audience: 'https:' + audience }) },
   });
 }
 
