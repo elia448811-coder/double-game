@@ -21,7 +21,7 @@ export const DEFAULT_SITE_CONFIG: SiteConfig = {
 function parseConfig(raw: Record<string, unknown> | undefined): SiteConfig {
   if (!raw) return { ...DEFAULT_SITE_CONFIG };
   return {
-    registrationEnabled: raw.registrationEnabled !== false,
+    registrationEnabled: !('registrationEnabled' in raw) || raw.registrationEnabled === true,
     welcomeTitle:
       typeof raw.welcomeTitle === 'string' && raw.welcomeTitle.trim()
         ? raw.welcomeTitle.trim().slice(0, 80)
@@ -44,7 +44,7 @@ export async function fetchSiteConfig(): Promise<SiteConfig> {
     if (!snap.exists()) return { ...DEFAULT_SITE_CONFIG };
     return parseConfig(snap.data() as Record<string, unknown>);
   } catch {
-    return { ...DEFAULT_SITE_CONFIG };
+    return { ...DEFAULT_SITE_CONFIG, registrationEnabled: false };
   }
 }
 

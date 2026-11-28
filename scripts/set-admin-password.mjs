@@ -1,24 +1,17 @@
 /**
  * Sets password for sole admin via Firebase Admin SDK.
  *
- * Requires a service account JSON (gitignored):
- *   1. Firebase Console → Project settings → Service accounts
- *   2. Generate new private key → save as service-account.local.json in project root
- *   3. npm run set:admin-password -- "NewPasswordHere"
+ * Supply ADMIN_PASSWORD from the project secret vault. Point GOOGLE_APPLICATION_CREDENTIALS
+ * at the authorized service account file and run npm run set:admin-password.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { createRequire } from 'node:module';
+import { adminPassword } from './firebase-script-passwords.mjs';
+import { cert, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
+import identity from '../shared/admin-identity.json' with { type: 'json' };
 
-const require = createRequire(import.meta.url);
-const ADMIN_UID = 'tpbKWXtXWFapFC7Fd80Wd4IMqxC2';
-const ADMIN_EMAIL = 'elia448811@gmail.com';
-const password = (process.argv[2] || process.env.ADMIN_PASSWORD || '').trim();
-
-if (!password || password.length < 6) {
-  console.error('Usage: npm run set:admin-password -- "YourNewPassword"');
-  process.exit(2);
-}
+const password = adminPassword();
 
 const saPath = resolve(
   process.cwd(),
@@ -27,33 +20,17 @@ const saPath = resolve(
 
 if (!existsSync(saPath)) {
   console.error('Missing service account file:', saPath);
-  console.error('Create it from Firebase Console → Project settings → Service accounts → Generate new private key');
-  console.error('Save as: F:\\GAMED\\service-account.local.json');
+  console.error('Point GOOGLE_APPLICATION_CREDENTIALS at the authorized service account file.');
   process.exit(2);
 }
 
-let admin;
-try {
-  admin = require('firebase-admin');
-} catch {
-  console.error('Installing firebase-admin...');
-  const { execSync } = await import('node:child_process');
-  execSync('npm install firebase-admin --no-save', { stdio: 'inherit' });
-  admin = require('firebase-admin');
-}
-
 const sa = JSON.parse(readFileSync(saPath, 'utf8'));
-if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.cert(sa),
-  });
+const auth = getAuth(initializeApp({ credential: cert(sa) }));
+const account = await auth.getUser(identity.uid);
+if (account.email?.toLowerCase() !== identity.email) {
+  throw new Error('The administrator UID has a different login address. Check the Firebase project and account.');
 }
-
-const user = await admin.auth().updateUser(ADMIN_UID, {
-  email: ADMIN_EMAIL,
-  password,
-  emailVerified: true,
-});
+const user = await auth.updateUser(identity.uid, { password });
 
 console.log(
   JSON.stringify(

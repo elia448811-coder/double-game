@@ -106,6 +106,8 @@ function AppContent() {
   const { signalGameStarted, syncGameToRoom, peekRemoteGame } = couple;
   const { showToast } = useToast();
   const syncTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const pendingRoomStart = useRef<symbol | null>(null);
+  useEffect(() => () => { pendingRoomStart.current = null; }, [couple.room?.roomId, game.screen]);
   const settingsReturnRef = useRef<'welcome' | 'game'>('welcome');
   const [surpriseNote, setSurpriseNote] = useState<string | null>(null);
   const [pendingJoinCode] = useState(() => parseJoinCodeFromUrl());
@@ -164,7 +166,7 @@ function AppContent() {
   }, [applyPreset, setEveningName, goToDiceRoll, setFavoriteCollection]);
 
   const handleStartGame = useCallback(
-    (firstPlayer: 0 | 1 = 0) => {
+    async (firstPlayer: 0 | 1 = 0) => {
       if (couple.room && (!couple.connected || !couple.allReady)) {
         showToast({
           message: 'שני השחקנים צריכים לסמן "מוכן/ה" לפני שמתחילים בחדר זוגי.',
@@ -173,14 +175,25 @@ function AppContent() {
         });
         return;
       }
+      if (couple.room) {
+        if (pendingRoomStart.current) return;
+        const attempt = Symbol();
+        pendingRoomStart.current = attempt;
+        const accepted = await signalGameStarted();
+        if (pendingRoomStart.current !== attempt) return;
+        pendingRoomStart.current = null;
+        if (!accepted) {
+          showToast({ message: 'החדר לא אישר את תחילת המשחק. בדקו את החיבור ונסו שוב.', type: 'error' });
+          return;
+        }
+      }
       startGame(firstPlayer);
-      void signalGameStarted();
     },
     [startGame, signalGameStarted, couple.room, couple.connected, couple.allReady, showToast],
   );
 
   useEffect(() => {
-    if (couple.role !== 'host' && !(couple.role === 'partner' && isFeatureEnabled('enablePartnerControl'))) return;
+    if (couple.role !== 'host') return;
     if (!couple.room?.roomId) return;
     if (game.screen === 'welcome' || game.screen === 'settings' || game.screen === 'favorites') return;
     clearTimeout(syncTimerRef.current);

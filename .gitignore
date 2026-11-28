@@ -36,3 +36,11 @@ service-account.local.json
 playwright-report/
 test-results/
 *-firebase-adminsdk*.json
+
+# Local source exports and Firebase credentials
+code.txt
+.code-export-*.tmp
+service-account*.json
+service_account*.json
+credentials*.json
+!/.env.example

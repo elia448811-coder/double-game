@@ -66,6 +66,7 @@ jobs:
         env:
           VITE_BASE_PATH: ${{ vars.VITE_BASE_PATH || '/' }}
           VITE_AUTH_API_URL: ${{ vars.VITE_AUTH_API_URL || '' }}
+          VITE_GAME_API_ORIGIN: ${{ vars.VITE_GAME_API_ORIGIN || 'https://double-game-black.vercel.app' }}
           VITE_SITE_GATE: ${{ vars.VITE_SITE_GATE || '' }}
           VITE_BUILD_VERSION: ${{ github.sha }}
 

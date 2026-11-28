@@ -20,7 +20,7 @@ import {
   sanitizeSettings,
 } from './storage';
 import type { AppSettings, GameHistoryEntry, GameState, LocalRecords } from '../types/game';
-import { isValidLocalSnapshot } from './gameSnapshot';
+import { readLocalSnapshot } from './gameSnapshot';
 import { gameSyncData } from './gameSyncData';
 import { CLOUD_DATA_APPLIED_EVENT, CLOUD_WATERMARK_KEY, markLocalCloudWatermark } from './cloudRevision';
 export { markLocalCloudWatermark } from './cloudRevision';
@@ -487,7 +487,7 @@ export async function pullCloudSnapshot(): Promise<GameState | null> {
     if (generation !== accountGeneration() || !canSync()) return null;
     const pending = accountLocal.getItem(SNAPSHOT_OUTBOX);
     const game = pending ? (JSON.parse(pending) as SnapshotEdit).game : snap.data()?.game;
-    return isValidLocalSnapshot(game) ? game : null;
+    return readLocalSnapshot(game);
   } catch {
     return null;
   }

@@ -1,68 +1,46 @@
-import { readdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
-import { join, relative, extname } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, extname, join } from 'node:path';
 
-const root = process.cwd();
+const root = execFileSync('git', ['rev-parse', '--show-toplevel'], { encoding: 'utf8' }).trimEnd();
 const out = join(root, 'code.txt');
-const skipDirs = new Set(['node_modules', 'dist', '.git', '.vercel', '.cursor']);
-const skipFiles = new Set(['code.txt']);
-const allowExt = new Set([
-  '.ts',
-  '.tsx',
-  '.js',
-  '.jsx',
-  '.mjs',
-  '.cjs',
-  '.css',
-  '.html',
-  '.json',
-  '.toml',
-  '.yml',
-  '.yaml',
-  '.md',
-  '.txt',
-  '.bat',
-  '.ps1',
-  '.example',
-  '.nvmrc',
+function git(...args) {
+  return execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 });
+}
+
+// Export staged source blobs. Local edits, untracked files and symlink targets are outside the snapshot.
+const ignored = new Set(git('ls-files', '--cached', '--ignored', '--exclude-standard', '-z').split('\0'));
+const entries = git('ls-files', '--stage', '-z').split('\0').filter(Boolean);
+const sourceExtensions = new Set([
+  '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.css', '.html', '.rules',
+  '.toml', '.yml', '.yaml', '.md', '.txt', '.bat', '.ps1',
 ]);
-const allowNames = new Set(['.gitignore', '.oxlintrc.json', '.nvmrc']);
-
-function walk(dir, files = []) {
-  for (const name of readdirSync(dir)) {
-    if (skipDirs.has(name)) continue;
-    const p = join(dir, name);
-    const st = statSync(p);
-    if (st.isDirectory()) {
-      walk(p, files);
-      continue;
-    }
-    const rel = relative(root, p).replaceAll('\\', '/');
-    if (skipFiles.has(name) || skipFiles.has(rel)) continue;
-    const ext = extname(name).toLowerCase();
-    if (!allowExt.has(ext) && !allowNames.has(name) && !name.endsWith('.example')) continue;
-    files.push(p);
-  }
-  return files;
-}
-
-const files = walk(root).sort((a, b) => a.localeCompare(b));
+const configFiles = new Set([
+  '.gitignore', '.nvmrc', '.oxlintrc.json', '.firebaserc', 'firebase.json', 'firebase.rules-test.json',
+  'firestore.indexes.json', 'lighthouserc.json', 'package.json', 'package-lock.json',
+  'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json', 'vercel.json',
+  'scripts/meet100-texts.json', 'scripts/question-art-prompts.json', 'scripts/questions-texts.json',
+  'shared/admin-identity.json', 'src/data/hosted-images.json',
+]);
 const parts = [];
-parts.push('ספין זוגי / Couple Spin — ייצוא קוד מלא');
-parts.push('מקור: F:\\GAMED');
-parts.push(`קבצים: ${files.length}`);
-parts.push('='.repeat(72));
-
-for (const p of files) {
-  const rel = relative(root, p).replaceAll('\\', '/');
-  let content = readFileSync(p, 'utf8');
-  parts.push('');
-  parts.push(`████ FILE: ${rel} ████`);
-  parts.push('-'.repeat(72));
-  parts.push(content.replace(/\r\n/g, '\n'));
+for (const entry of entries) {
+  const match = /^100(?:644|755) ([a-f0-9]+) 0\t([^\p{Cc}]+)$/u.exec(entry);
+  if (!match) continue;
+  const [, blob, path] = match;
+  const name = basename(path).toLowerCase();
+  if (ignored.has(path) || name === 'code.txt' || name.startsWith('.env')) continue;
+  if (!configFiles.has(path) && !sourceExtensions.has(extname(name))) continue;
+  const content = git('cat-file', 'blob', blob).replaceAll('\r\n', '\n');
+  parts.push(`\n████ FILE: ${path} ████\n${'-'.repeat(72)}\n${content}`);
 }
 
-writeFileSync(out, parts.join('\n'), 'utf8');
-const size = statSync(out).size;
-console.log(`Wrote ${out}`);
-console.log(`Files: ${files.length}`);
-console.log(`Size: ${(size / 1024).toFixed(1)} KB`);
+const header = `ספין זוגי / Couple Spin — ייצוא קוד\nקבצים: ${parts.length}\n${'='.repeat(72)}`;
+const temp = join(root, `.code-export-${randomUUID()}.tmp`);
+writeFileSync(temp, [header, ...parts].join('\n'), { flag: 'wx', mode: 0o600 });
+try {
+  renameSync(temp, out);
+} finally {
+  rmSync(temp, { force: true });
+}
+console.log(`Wrote ${out} (${parts.length} files)`);

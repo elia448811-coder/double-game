@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { builtInContent } from '../data/allContent';
+import { createTestGameState } from './gameSimulator';
+import { readLocalSnapshot } from './gameSnapshot';
 import {
   bothPlayersReady,
   isPlayerOnline,
@@ -74,7 +77,22 @@ describe('coupleRoom helpers', () => {
         usedTaskIds: [],
         stats: {},
       }),
-    ).toBe(true);
+    ).toBe(false);
+  });
+
+  it('accepts the shipped card bank and optional game fields', () => {
+    const game = createTestGameState();
+    expect(isValidRemoteGameState(game)).toBe(true);
+    expect(builtInContent.filter(currentTask => !isValidRemoteGameState({ ...game, currentTask }))).toEqual([]);
+    expect(isValidRemoteGameState({ ...game, screen: 'end', winner: 'tie', finishEventId: 'finished' })).toBe(true);
+  });
+
+  it('validates nested game data and restores earlier saved games', () => {
+    const game = createTestGameState();
+    const { timeDeadlineMs: _deadline, finishEventId: _finish, ...earlier } = game;
+    expect(readLocalSnapshot(earlier)).toEqual(game);
+    expect(readLocalSnapshot({ ...game, currentTask: { ...builtInContent[0], description: null } })).toBeNull();
+    expect(isValidRemoteGameState({ ...game, stats: { ...game.stats, roundNumber: NaN } })).toBe(false);
   });
 
   it('trims long usedTaskIds before sync', () => {

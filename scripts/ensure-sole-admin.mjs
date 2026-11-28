@@ -1,18 +1,14 @@
 /**
- * Ensures sole admin account elia448811@gmail.com exists (Email/Password).
- * Password: ADMIN_PASSWORD env, or prompt via argv, default for first bootstrap only.
+ * Verify the pre-provisioned admin account and seed missing site settings.
+ * Supply ADMIN_PASSWORD through the project secret vault.
  */
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { adminPassword } from './firebase-script-passwords.mjs';
 import { initializeApp } from 'firebase/app';
-import {
-  getAuth,
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  signOut,
-  updateProfile,
-} from 'firebase/auth';
-import { doc, getFirestore, setDoc } from 'firebase/firestore';
+import { getAuth, signInWithEmailAndPassword, signOut } from 'firebase/auth';
+import { doc, getFirestore, runTransaction } from 'firebase/firestore';
+import identity from '../shared/admin-identity.json' with { type: 'json' };
 
 function loadEnvFile(name) {
   const path = resolve(process.cwd(), name);
@@ -37,14 +33,8 @@ function loadEnvFile(name) {
 loadEnvFile('.env');
 loadEnvFile('.env.local');
 
-const ADMIN_EMAIL = 'elia448811@gmail.com';
-const password = (process.env.ADMIN_PASSWORD || process.argv[2] || '').trim();
-
-if (!password || password.length < 6) {
-  console.error('Usage: ADMIN_PASSWORD=yourpass npm run ensure:sole-admin');
-  console.error('   or: npm run ensure:sole-admin -- YourPass123');
-  process.exit(2);
-}
+const ADMIN_EMAIL = identity.email;
+const password = adminPassword();
 
 const config = {
   apiKey: process.env.VITE_FIREBASE_API_KEY?.trim(),
@@ -59,43 +49,22 @@ const app = initializeApp(config);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-let uid;
+const signed = await signInWithEmailAndPassword(auth, ADMIN_EMAIL, password);
 try {
-  const created = await createUserWithEmailAndPassword(auth, ADMIN_EMAIL, password);
-  uid = created.user.uid;
-  await updateProfile(created.user, { displayName: 'Elia Admin' });
-  console.log('✓ created admin', uid);
-} catch (error) {
-  const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
-  if (code !== 'auth/email-already-in-use') {
-    console.error('✗', code || error);
-    process.exit(1);
-  }
-  try {
-    const signed = await signInWithEmailAndPassword(auth, ADMIN_EMAIL, password);
-    uid = signed.user.uid;
-    console.log('✓ admin exists (login ok)', uid);
-  } catch {
-    console.log('✓ admin email already registered in Firebase Auth');
-    console.log('  Login on the site with elia448811@gmail.com + your password.');
-    console.log('  (Provided password did not match — skipped config seed.)');
-    process.exit(0);
-  }
+  if (signed.user.uid !== identity.uid) throw new Error('The signed-in account is not the configured administrator.');
+  const ref = doc(db, 'config', 'app');
+  await runTransaction(db, async (transaction) => {
+    if ((await transaction.get(ref)).exists()) return;
+    transaction.set(ref, {
+      registrationEnabled: true,
+      welcomeTitle: 'ספין זוגי',
+      welcomeSubtitle: 'התחברו עם שם משתמש וסיסמה כדי להתחיל',
+      updatedAtMs: Date.now(),
+      updatedBy: signed.user.uid,
+    });
+  });
+  console.log(JSON.stringify({ ok: true, uid: signed.user.uid }));
+} finally {
+  await signOut(auth);
 }
-
-await setDoc(
-  doc(db, 'config', 'app'),
-  {
-    registrationEnabled: true,
-    welcomeTitle: 'ספין זוגי',
-    welcomeSubtitle: 'התחברו עם שם משתמש וסיסמה כדי להתחיל',
-    updatedAtMs: Date.now(),
-    updatedBy: uid,
-  },
-  { merge: true },
-);
-console.log('✓ config/app');
-
-await signOut(auth);
-console.log(JSON.stringify({ ok: true, email: ADMIN_EMAIL, uid }, null, 2));
 process.exit(0);

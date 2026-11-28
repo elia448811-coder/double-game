@@ -1,20 +1,14 @@
-import { describe, expect, it } from 'vitest';
-import {
-  isSoleAdminEmail,
-  isSoleAdminIdentity,
-  isSoleAdminUid,
-  SOLE_ADMIN_EMAIL,
-  SOLE_ADMIN_UID_DEFAULT,
-} from './admin';
+import { expect, it, vi } from 'vitest';
+import { assertAdmin, getSoleAdminUid, isCurrentUserAdmin, SOLE_ADMIN_EMAIL } from './admin';
 
-describe('admin', () => {
-  it('accepts locked UID or locked email', () => {
-    expect(SOLE_ADMIN_UID_DEFAULT).toBe('tpbKWXtXWFapFC7Fd80Wd4IMqxC2');
-    expect(SOLE_ADMIN_EMAIL).toBe('elia448811@gmail.com');
-    expect(isSoleAdminUid('tpbKWXtXWFapFC7Fd80Wd4IMqxC2')).toBe(true);
-    expect(isSoleAdminEmail('elia448811@gmail.com')).toBe(true);
-    expect(isSoleAdminIdentity('other-uid', 'elia448811@gmail.com')).toBe(true);
-    expect(isSoleAdminIdentity('tpbKWXtXWFapFC7Fd80Wd4IMqxC2', 'x@y.com')).toBe(true);
-    expect(isSoleAdminIdentity('other-uid', 'other@gmail.com')).toBe(false);
-  });
+const session = vi.hoisted(() => ({ currentUser: { uid: '', email: '', isAnonymous: false } }));
+vi.mock('../lib/firebase', () => ({ getFirebaseAuth: async () => session, isFirebaseConfigured: () => true }));
+
+it('only grants administrator authority to the pre-provisioned UID', async () => {
+  session.currentUser = { uid: 'different-account', email: SOLE_ADMIN_EMAIL, isAnonymous: false };
+  expect(await isCurrentUserAdmin()).toBe(false);
+  await expect(assertAdmin()).rejects.toThrow();
+  session.currentUser = { uid: getSoleAdminUid(), email: 'updated@example.test', isAnonymous: false };
+  expect(await isCurrentUserAdmin()).toBe(true);
+  expect(await assertAdmin()).toBe(getSoleAdminUid());
 });

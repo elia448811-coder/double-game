@@ -8,7 +8,7 @@ type LoginScreenProps = {
 };
 
 export function LoginScreen({ onAuthenticated }: LoginScreenProps) {
-  const [config, setConfig] = useState<SiteConfig>(DEFAULT_SITE_CONFIG);
+  const [config, setConfig] = useState<SiteConfig>({ ...DEFAULT_SITE_CONFIG, registrationEnabled: false });
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');

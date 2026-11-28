@@ -1,6 +1,6 @@
 import { accountSession, currentAccount } from './accountStorage';
 import type { GameState } from '../types/game';
-import { isValidLocalSnapshot } from './gameSnapshot';
+import { readLocalSnapshot } from './gameSnapshot';
 
 const UNDO_KEY = 'couple-spin-undo';
 let undoState: GameState | null = null;
@@ -41,7 +41,7 @@ function readStoredUndo(): GameState | null {
   try {
     const raw = accountSession.getItem(UNDO_KEY);
     const value: unknown = raw ? JSON.parse(raw) : null;
-    return isValidLocalSnapshot(value) ? value : null;
+    return readLocalSnapshot(value);
   } catch {
     return null;
   }

@@ -1,6 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { initializeApp } from 'firebase/app';
+import { connectLocalAuthEmulator } from './test-auth-emulator.mjs';
+import { deleteApp, initializeApp } from 'firebase/app';
 import {
   getAuth,
   createUserWithEmailAndPassword,
@@ -48,33 +50,39 @@ if (!config.apiKey || !config.projectId) {
 
 const app = initializeApp(config);
 const auth = getAuth(app);
+if (!connectLocalAuthEmulator(auth)) {
+  console.error('Run this account lifecycle check with the local Auth emulator. For existing accounts use ensure:test-users.');
+  process.exit(2);
+}
 const email = `test.${Date.now()}@example.com`;
-const password = 'TestPass123!';
+const password = randomBytes(32).toString('base64url');
 
 console.log('Project:', config.projectId);
 console.log('Trying Email/Password with', email);
 
+let probeUser;
 try {
   const created = await createUserWithEmailAndPassword(auth, email, password);
+  probeUser = created.user;
   console.log('✓ register OK', created.user.uid);
   await signOut(auth);
   const signed = await signInWithEmailAndPassword(auth, email, password);
+  probeUser = signed.user;
   console.log('✓ login OK', signed.user.uid);
-  try {
-    await deleteUser(signed.user);
-    console.log('✓ cleanup user deleted');
-  } catch {
-    console.log('! cleanup: could not delete test user (ok for manual cleanup)');
-  }
-  console.log(JSON.stringify({ ok: true, emailAuth: true }, null, 2));
-  process.exit(0);
 } catch (error) {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
   console.error('✗ Email auth failed:', code || (error instanceof Error ? error.message : error));
-  if (code === 'auth/operation-not-allowed') {
-    console.error('\n→ Enable Email/Password in Firebase Console:');
-    console.error('  Authentication → Sign-in method → Email/Password → Enable → Save');
-    console.error('  https://console.firebase.google.com/project/double-game-dd845/authentication/providers');
+  process.exitCode = 1;
+} finally {
+  if (probeUser) {
+    try {
+      await deleteUser(probeUser);
+      console.log('✓ cleanup user deleted');
+    } catch {
+      console.error('Could not delete the probe account. Review its UID:', probeUser.uid);
+      process.exitCode = 1;
+    }
   }
-  process.exit(1);
+  await deleteApp(app);
 }
+if (!process.exitCode) console.log(JSON.stringify({ ok: true, emailAuth: true }, null, 2));

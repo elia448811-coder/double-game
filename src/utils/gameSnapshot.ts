@@ -1,6 +1,7 @@
 import { pushCloudSnapshot } from './cloudSync';
 import { accountSession } from './accountStorage';
 import type { GameState } from '../types/game';
+import { isValidRemoteGameState } from '../../shared/game-state-schema.mjs';
 
 const SNAPSHOT_KEY = 'couple-spin-active-game';
 
@@ -17,7 +18,8 @@ export function loadSnapshot(): GameState | null {
   try {
     const raw = accountSession.getItem(SNAPSHOT_KEY);
     const value: unknown = raw ? JSON.parse(raw) : null;
-    return isValidLocalSnapshot(value) ? prepareLocalResume(value) : null;
+    const snapshot = readLocalSnapshot(value);
+    return snapshot ? prepareLocalResume(snapshot) : null;
   } catch {
     return null;
   }
@@ -32,27 +34,14 @@ export function prepareLocalResume(game: GameState): GameState {
 }
 
 export function isValidLocalSnapshot(value: unknown): value is GameState {
-  if (!value || typeof value !== 'object') return false;
-  const g = value as GameState;
-  const strings = (v: unknown) => Array.isArray(v) && v.every((s) => typeof s === 'string');
-  const number = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
-  return g.screen === 'game' && !g.finishEventId &&
-    ['funny', 'romantic', 'challenge', 'calm', 'mixed', 'spicy'].includes(g.mode) &&
-    ['easy', 'normal', 'advanced'].includes(g.level) && ['tasks', 'questions', 'mixed'].includes(g.contentMode) &&
-    ['quick', 'normal', 'full', 'rounds', 'fun'].includes(g.gameFormat) &&
-    ['competitive', 'cooperative', 'none'].includes(g.scoringMode) &&
-    typeof g.playerOneName === 'string' && typeof g.playerTwoName === 'string' &&
-    (g.currentPlayerIndex === 0 || g.currentPlayerIndex === 1) &&
-    Array.isArray(g.scores) && g.scores.length === 2 && g.scores.every(number) && number(g.cooperativeScore) &&
-    (g.favoriteTaskIds === undefined || strings(g.favoriteTaskIds)) &&
-    strings(g.usedTaskIds) && strings(g.unlockedAchievements) && strings(g.sessionNewAchievements) &&
-    !!g.stats && ['totalCompleted', 'totalSkipped', 'roundNumber', 'startTime', 'streak', 'maxStreak']
-      .every((key) => number(g.stats[key as keyof GameState['stats']])) &&
-    (g.timeRemainingSeconds == null || number(g.timeRemainingSeconds)) &&
-    (g.timeLimitSeconds == null || number(g.timeLimitSeconds)) &&
-    (g.currentTask === null || (!!g.currentTask && typeof g.currentTask.id === 'string' &&
-      typeof g.currentTask.description === 'string' && typeof g.currentTask.title === 'string' &&
-      typeof g.currentTask.category === 'string' && ['easy', 'normal', 'advanced'].includes(g.currentTask.level)));
+  return isValidRemoteGameState(value) && value.screen === 'game' && !value.finishEventId;
+}
+
+export function readLocalSnapshot(value: unknown): GameState | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  // Older releases saved games before the deadline and finish ID were introduced.
+  const snapshot = { timeDeadlineMs: null, finishEventId: null, ...value };
+  return isValidLocalSnapshot(snapshot) ? snapshot : null;
 }
 
 export function clearSnapshot(): void {

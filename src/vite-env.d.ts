@@ -5,6 +5,7 @@
 interface ImportMetaEnv {
   readonly VITE_BASE_PATH?: string;
   readonly VITE_AUTH_API_URL?: string;
+  readonly VITE_GAME_API_ORIGIN?: string;
   readonly VITE_SITE_GATE?: string;
   readonly VITE_BUILD_VERSION?: string;
   readonly VITE_FIREBASE_API_KEY?: string;
@@ -13,8 +14,6 @@ interface ImportMetaEnv {
   readonly VITE_FIREBASE_STORAGE_BUCKET?: string;
   readonly VITE_FIREBASE_MESSAGING_SENDER_ID?: string;
   readonly VITE_FIREBASE_APP_ID?: string;
-  /** Sole admin Firebase Auth UID — must match firestore.rules isAdmin() */
-  readonly VITE_ADMIN_UID?: string;
 }
 
 interface ImportMeta {

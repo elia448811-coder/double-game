@@ -1,10 +1,12 @@
 /**
- * Creates two stable test users (username + password) and saves credentials
- * to test-users.local.json (gitignored).
+ * Validates two pre-provisioned accounts and saves metadata to test-users.local.json.
+ * The local Authentication emulator also supports creating missing fixture accounts.
  */
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { initializeApp } from 'firebase/app';
+import { requiredPassword } from './firebase-script-passwords.mjs';
+import { connectLocalAuthEmulator } from './test-auth-emulator.mjs';
+import { deleteApp, initializeApp } from 'firebase/app';
 import {
   getAuth,
   createUserWithEmailAndPassword,
@@ -49,13 +51,13 @@ function usernameToEmail(username) {
 const USERS = [
   {
     username: 'test_host',
-    password: 'CoupleTest1!',
+    password: requiredPassword('TEST_HOST_PASSWORD'),
     displayName: 'מארח בדיקה',
     role: 'host',
   },
   {
     username: 'test_partner',
-    password: 'CoupleTest2!',
+    password: requiredPassword('TEST_PARTNER_PASSWORD'),
     displayName: 'שותף בדיקה',
     role: 'partner',
   },
@@ -77,28 +79,27 @@ if (!config.apiKey || !config.projectId) {
 
 const app = initializeApp(config);
 const auth = getAuth(app);
+const localEmulator = connectLocalAuthEmulator(auth);
 const outPath = resolve(process.cwd(), 'test-users.local.json');
 const results = [];
 
-for (const u of USERS) {
-  const email = usernameToEmail(u.username);
+for (const { username, password, displayName, role } of USERS) {
+  const email = usernameToEmail(username);
   await signOut(auth).catch(() => {});
-  try {
-    const created = await createUserWithEmailAndPassword(auth, email, u.password);
-    await updateProfile(created.user, { displayName: u.displayName });
-    console.log('✓ created', u.username, created.user.uid);
-    results.push({ ...u, email, uid: created.user.uid, status: 'created' });
-  } catch (error) {
-    const code = error && typeof error === 'object' && 'code' in error ? error.code : '';
-    if (code === 'auth/email-already-in-use') {
-      const signed = await signInWithEmailAndPassword(auth, email, u.password);
-      console.log('✓ exists (login ok)', u.username, signed.user.uid);
-      results.push({ ...u, email, uid: signed.user.uid, status: 'existing' });
-    } else {
-      console.error('✗', u.username, code || (error instanceof Error ? error.message : error));
-      process.exit(1);
+  if (localEmulator) {
+    try {
+      const created = await createUserWithEmailAndPassword(auth, email, password);
+      await updateProfile(created.user, { displayName });
+      console.log('✓ created', username, created.user.uid);
+      results.push({ username, displayName, role, uid: created.user.uid, status: 'created' });
+      continue;
+    } catch (error) {
+      if (error?.code !== 'auth/email-already-in-use') throw error;
     }
   }
+  const signed = await signInWithEmailAndPassword(auth, email, password);
+  console.log('✓ exists (login ok)', username, signed.user.uid);
+  results.push({ username, displayName, role, uid: signed.user.uid, status: 'existing' });
 }
 
 await signOut(auth).catch(() => {});
@@ -106,18 +107,9 @@ await signOut(auth).catch(() => {});
 const payload = {
   projectId: config.projectId,
   updatedAt: new Date().toISOString(),
-  note: 'Local only — do not commit. Login in app with username + password (not email).',
-  users: results.map(({ username, password, displayName, role, uid, status }) => ({
-    username,
-    password,
-    displayName,
-    role,
-    uid,
-    status,
-  })),
+  users: results,
 };
 
-writeFileSync(outPath, JSON.stringify(payload, null, 2), 'utf8');
+writeFileSync(outPath, JSON.stringify(payload, null, 2), { mode: 0o600 });
 console.log('✓ saved', outPath);
-console.log(JSON.stringify(payload, null, 2));
-process.exit(0);
+await deleteApp(app);

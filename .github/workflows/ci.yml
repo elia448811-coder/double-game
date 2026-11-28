@@ -44,11 +44,11 @@ jobs:
       - name: Unit tests
         run: npm run test
 
-      - name: Verify Firestore access on the local emulator
+      - name: Verify registration and Firestore access on local emulators
         run: |
           export JAVA_HOME="$JAVA_HOME_21_X64"
           export PATH="$JAVA_HOME/bin:$PATH"
-          npx --yes firebase-tools@15.31.0 emulators:exec --only firestore --project demo-double-game "npm run test:rules"
+          npx --yes firebase-tools@15.31.0 emulators:exec --only firestore,auth --project demo-double-game --config firebase.rules-test.json "npm run test:rules && node scripts/check-registration-emulators.mjs"
 
       - name: Typecheck + build
         run: npm run build

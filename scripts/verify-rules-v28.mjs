@@ -1,11 +1,13 @@
 /**
  * Verifies published Firestore rules match v28 expectations:
- * - rooms/events OK for normal auth users
- * - config/contentItems writes denied for non-admin
- * - config/contentItems writes allowed only for sole admin UID
+ * - site configuration is readable
+ * - contentItems permissions match the configured administrator
+ * Full config write-permission checks run against the Firestore emulator (npm run test:rules).
  */
 import { readFileSync, existsSync } from 'node:fs';
 import './check-firestore-rules-copies.mjs';
+import { requiredPassword } from './firebase-script-passwords.mjs';
+import identity from '../shared/admin-identity.json' with { type: 'json' };
 import { resolve } from 'node:path';
 import { initializeApp } from 'firebase/app';
 import {
@@ -39,8 +41,7 @@ function loadEnvFile(name) {
 loadEnvFile('.env');
 loadEnvFile('.env.local');
 
-const ADMIN_UID = 'tpbKWXtXWFapFC7Fd80Wd4IMqxC2';
-const ADMIN_EMAIL = 'elia448811@gmail.com';
+const { uid: ADMIN_UID, email: ADMIN_EMAIL } = identity;
 const DOMAIN = 'users.couplespin.app';
 
 function usernameToEmail(username) {
@@ -56,6 +57,7 @@ const config = {
   appId: process.env.VITE_FIREBASE_APP_ID?.trim(),
 };
 
+const partnerPassword = requiredPassword('TEST_PARTNER_PASSWORD');
 const app = initializeApp(config);
 const auth = getAuth(app);
 const db = getFirestore(app);
@@ -95,18 +97,10 @@ async function expectOk(label, fn) {
   }
 }
 
-// 2) Non-admin cannot write config / contentItems
+// 2) Non-admin content permissions
 await signOut(auth).catch(() => {});
 const anon = await signInAnonymously(auth);
 pass('anonymous sign-in', anon.user.uid);
-
-await expectDenied('anon cannot write config/app', () =>
-  setDoc(
-    doc(db, 'config', 'app'),
-    { registrationEnabled: true, updatedBy: anon.user.uid, updatedAtMs: Date.now() },
-    { merge: true },
-  ),
-);
 
 await expectDenied('anon cannot write contentItems', () =>
   setDoc(doc(db, 'contentItems', 'probe-deny'), {
@@ -123,22 +117,15 @@ await expectDenied('anon cannot write contentItems', () =>
   }),
 );
 
-// 3) Regular username user also denied
+// 3) Verify sign-in for the configured test partner
 await signOut(auth).catch(() => {});
 try {
   const test = await signInWithEmailAndPassword(
     auth,
     usernameToEmail('test_partner'),
-    'CoupleTest2!',
+    partnerPassword,
   );
   pass('test_partner sign-in', test.user.uid);
-  await expectDenied('test_partner cannot write config/app', () =>
-    setDoc(
-      doc(db, 'config', 'app'),
-      { registrationEnabled: false, updatedBy: test.user.uid, updatedAtMs: Date.now() },
-      { merge: true },
-    ),
-  );
 } catch (e) {
   fail('test_partner sign-in', e instanceof Error ? e.message : String(e));
 }
@@ -150,7 +137,7 @@ await expectOk('public/auth can read config/app', async () => {
 
 // 5) Admin allow (if password available)
 await signOut(auth).catch(() => {});
-const adminPass = (process.env.ADMIN_PASSWORD || '').trim();
+const adminPass = process.env.ADMIN_PASSWORD || '';
 if (adminPass) {
   try {
     const admin = await signInWithEmailAndPassword(auth, ADMIN_EMAIL, adminPass);
@@ -158,19 +145,6 @@ if (adminPass) {
       fail('admin UID mismatch', `got ${admin.user.uid}`);
     } else {
       pass('admin sign-in UID match', ADMIN_UID);
-      await expectOk('admin can write config/app', () =>
-        setDoc(
-          doc(db, 'config', 'app'),
-          {
-            registrationEnabled: true,
-            welcomeTitle: 'ספין זוגי',
-            welcomeSubtitle: 'התחברו עם שם משתמש וסיסמה כדי להתחיל',
-            updatedBy: ADMIN_UID,
-            updatedAtMs: Date.now(),
-          },
-          { merge: true },
-        ),
-      );
       const probeId = `probe-admin-${Date.now()}`;
       await expectOk('admin can write contentItems', () =>
         setDoc(doc(db, 'contentItems', probeId), {

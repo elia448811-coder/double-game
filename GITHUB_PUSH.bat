@@ -37,23 +37,29 @@ if not "%MODE%"=="1" if not "%MODE%"=="2" (
     exit /b 1
 )
 
-REM --- Git init if needed ---
-if not exist ".git\" (
-    echo מאתחל Git...
-    git init
-    git add -A
-    git commit -m "Initial commit: Double Game (Couple Spin)"
+REM Push reviewed files only. Local source exports and credentials are ignored.
+git rev-parse --git-dir >nul 2>&1
+if errorlevel 1 (
+    git init || exit /b 1
+)
+
+for /f "delims=" %%F in ('git ls-files --cached --ignored --exclude-standard') do (
+    echo [שגיאה] יש קובץ במעקב שנכלל ברשימת ההתעלמות. בדוק את git ls-files -ci --exclude-standard.
+    pause
+    exit /b 1
+)
+
+git diff --cached --quiet
+if errorlevel 1 (
+    git commit -m "Update project files" || exit /b 1
+)
+git rev-parse --verify HEAD >nul 2>&1
+if errorlevel 1 (
+    echo בחר את קובצי המקור להעלאה עם git add והרץ שוב.
+    pause
+    exit /b 1
 )
 git branch -M main 2>nul
-
-REM --- Uncommitted changes ---
-git diff --quiet 2>nul
-git diff --cached --quiet 2>nul
-if errorlevel 1 (
-    echo שומר שינויים...
-    git add -A
-    git commit -m "Update project files"
-)
 
 if "%MODE%"=="1" goto AUTO
 if "%MODE%"=="2" goto MANUAL

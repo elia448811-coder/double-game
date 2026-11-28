@@ -1,43 +1,36 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { appendRoomEvent } from './coupleRoom';
 
-const backend = vi.hoisted(() => ({ runTransaction: vi.fn(), getDocFromServer: vi.fn() }));
+const getIdToken = vi.hoisted(() => vi.fn(async () => 'test-user-id-token'));
 vi.mock('../lib/firebase', () => ({
-  isFirebaseConfigured: () => true, getFirestoreDb: async () => ({}),
-  getFirebaseAuth: async () => ({ currentUser: { uid: 'host', email: 'qa@example.test' } }),
+  isFirebaseConfigured: () => true,
+  getFirebaseAuth: async () => ({ authStateReady: async () => {}, currentUser: { uid: 'host', email: 'qa@example.test', getIdToken } }),
 }));
-vi.mock('firebase/firestore', () => ({
-  doc: () => ({}), serverTimestamp: () => 'timestamp',
-  runTransaction: backend.runTransaction, getDocFromServer: backend.getDocFromServer,
-}));
-const room = (version: number, hostUid = 'host') => ({
-  exists: () => true, data: () => ({ hostUid, partnerUid: 'partner', version, expiresAtMs: Date.now() + 60000, status: 'lobby' }),
-});
-const denial = () => Object.assign(new Error('Missing or insufficient permissions.'), { code: 'permission-denied' });
-type Transaction = { get: () => Promise<ReturnType<typeof room>>; set: () => void; update: () => void };
+const request = vi.fn();
 
-describe('room event version conflicts', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    backend.runTransaction.mockImplementation(async (_db: unknown, body: (tx: Transaction) => Promise<number>) =>
-      body({ get: async () => room(1), set: () => {}, update: () => {} }));
-    backend.runTransaction.mockImplementationOnce(async (_db: unknown, body: (tx: Transaction) => Promise<number>) => {
-      await body({ get: async () => room(0), set: () => {}, update: () => {} }); throw denial();
-    });
-    backend.getDocFromServer.mockResolvedValue(room(1));
-  });
-  it('retries a verified concurrent version change and writes the next version', async () => {
+describe('room event submission', () => {
+  beforeEach(() => { request.mockReset(); vi.stubGlobal('fetch', request); });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('reuses the same event ID when the response to a committed transaction is lost', async () => {
+    request.mockRejectedValueOnce(new TypeError('offline')).mockResolvedValueOnce(Response.json({ ok: true, version: 2 }));
     expect(await appendRoomEvent('qa-room', 'PLAYER_READY')).toEqual({ ok: true, version: 2 });
-    expect(backend.runTransaction).toHaveBeenCalledTimes(2);
+    expect(request).toHaveBeenCalledTimes(2);
+    const [url, first] = request.mock.calls[0]!;
+    expect(url).toBe('/api/rooms');
+    expect(first.headers.Authorization).toBe('Bearer test-user-id-token');
+    expect(first.body).toBe(request.mock.calls[1]![1].body);
+    expect(JSON.parse(first.body)).toMatchObject({ action: 'event', roomId: 'qa-room', type: 'PLAYER_READY' });
   });
-  it('preserves a permission denial when the room version did not change', async () => {
-    backend.getDocFromServer.mockResolvedValue(room(0));
-    expect((await appendRoomEvent('qa-room', 'PLAYER_READY')).ok).toBe(false);
-    expect(backend.runTransaction).toHaveBeenCalledOnce();
+
+  it('preserves the server denial without retrying', async () => {
+    request.mockResolvedValue(Response.json({ ok: false, error: 'permission_denied' }, { status: 403 }));
+    expect(await appendRoomEvent('qa-room', 'PLAYER_READY')).toEqual({ ok: false, error: 'permission_denied' });
+    expect(request).toHaveBeenCalledOnce();
   });
-  it('does not retry after the caller loses room membership', async () => {
-    backend.getDocFromServer.mockResolvedValue(room(1, 'other-host'));
-    expect((await appendRoomEvent('qa-room', 'PLAYER_READY')).ok).toBe(false);
-    expect(backend.runTransaction).toHaveBeenCalledOnce();
+
+  it('enforces the byte limit for non-ASCII text', async () => {
+    expect((await appendRoomEvent('qa-room', 'GAME_SNAPSHOT', { text: 'א'.repeat(61_000) })).ok).toBe(false);
+    expect(request).not.toHaveBeenCalled();
   });
 });

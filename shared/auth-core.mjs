@@ -56,10 +56,33 @@ export function validateTokenShape(token) {
   return { ok: true };
 }
 
+export function isSigningKeyId(kid) {
+  return typeof kid === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(kid)
+    && kid !== 'prototype' && !Object.hasOwn(Object.prototype, kid);
+}
+
+/** Look up only explicitly configured signing keys, including during rotation. */
+export function verificationSecret(raw, currentKid, currentSecret, kid) {
+  if (!isSigningKeyId(kid)) return null;
+  if (kid === currentKid && typeof currentSecret === 'string' && currentSecret) return currentSecret;
+  if (typeof raw !== 'string' || !raw.trim()) return null;
+  try {
+    const keys = raw.trim().startsWith('{')
+      ? JSON.parse(raw)
+      : Object.fromEntries(raw.split(',').map(pair => pair.split(/:(.+)/)));
+    if (!keys || !Object.hasOwn(keys, kid)) return null;
+    const key = keys[kid];
+    return typeof key === 'string' && key.length > 0 ? key : null;
+  } catch {
+    return null;
+  }
+}
+
 export function parseTokenParts(token) {
   const parts = token.split('.');
   if (parts.length === 4) {
     const [kid, expStr, nonce, sig] = parts;
+    if (!isSigningKeyId(kid)) return null;
     return { kind: 'v1', kid, exp: Number(expStr), nonce, sig, payload: `${kid}.${expStr}.${nonce}` };
   }
   if (parts.length === 3) {

@@ -1,5 +1,8 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import identity from '../shared/admin-identity.json' with { type: 'json' };
+import { getAuth } from 'firebase-admin/auth';
+import { getServerFirebaseApp } from '../api/_lib/firebase-admin.js';
 
 function loadEnvFile(name) {
   const path = resolve(process.cwd(), name);
@@ -25,12 +28,14 @@ loadEnvFile('.env');
 loadEnvFile('.env.local');
 
 const key = process.env.VITE_FIREBASE_API_KEY?.trim();
-const email = 'elia448811@gmail.com';
+const email = identity.email;
 if (!key) {
   console.error('Missing VITE_FIREBASE_API_KEY');
   process.exit(2);
 }
 
+const account = await getAuth(getServerFirebaseApp()).getUser(identity.uid);
+if (account.email?.toLowerCase() !== email) throw new Error('Check the pinned administrator UID and login address.');
 const res = await fetch(
   `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${encodeURIComponent(key)}`,
   {
@@ -39,6 +44,5 @@ const res = await fetch(
     body: JSON.stringify({ requestType: 'PASSWORD_RESET', email }),
   },
 );
-const body = await res.json();
-console.log(JSON.stringify({ status: res.status, body }, null, 2));
+console.log(JSON.stringify({ status: res.status }));
 process.exit(res.ok ? 0 : 1);

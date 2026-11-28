@@ -1,6 +1,6 @@
 import { accountLocal, currentAccount } from './accountStorage';
 import { getFirebaseAuth, getFirestoreDb, isFirebaseConfigured } from '../lib/firebase';
-import { isSoleAdminIdentity } from './admin';
+import { isSoleAdminUid } from './admin';
 import { loadSettings, saveSettings } from './storage';
 
 async function requireEmailUser() {
@@ -108,6 +108,10 @@ export async function ensureUserProfile(
   const snap = await getDoc(ref);
   if (currentAccount() !== owner) return null;
   const existing = snap.exists() ? parseProfile(user.uid, snap.data() as Record<string, unknown>) : null;
+  const banned = snap.get('banned');
+  const active = isSoleAdminUid(user.uid) || (snap.get('approved') === true && (banned === undefined || banned === false));
+  // Pending, legacy and banned users only need their root document to show account status.
+  if (existing && !active) return existing;
   const base = existing ?? defaultProfile(user.uid);
   const now = Date.now();
 
@@ -134,11 +138,12 @@ export async function ensureUserProfile(
     payload.createdAt = serverTimestamp();
     if (partial?.username?.trim()) payload.username = partial.username.trim().slice(0, 32);
     // First profile create: non-admin always pending (Rules enforce approved!=true on self-create).
-    payload.approved = isSoleAdminIdentity(user.uid, user.email);
+    payload.approved = isSoleAdminUid(user.uid);
     payload.banned = false;
     payload.adminNote = '';
   }
   await setDoc(ref, payload, { merge: true });
+  if (!active) return next;
 
   // Keep legacy meta/profile in sync for older readers.
   await setDoc(

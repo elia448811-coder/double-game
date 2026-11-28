@@ -1,6 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
+  "functions": { "api/room-retention.js": { "maxDuration": 60 } },
+  "crons": [{ "path": "/api/room-retention", "schedule": "17 3 * * *" }],
   "buildCommand": "env -u NPM_CONFIG_CACHE_DIR -u npm_config_cache_dir npm run build",
   "outputDirectory": "dist",
   "installCommand": "env -u NPM_CONFIG_CACHE_DIR -u npm_config_cache_dir npm ci",

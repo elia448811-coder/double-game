@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GameState } from '../types/game';
 import { isFirebaseConfigured } from '../lib/firebase';
-import { isFeatureEnabled } from '../utils/featureFlags';
 import {
   appendRoomEvent,
   bothPlayersReady,
@@ -51,9 +50,9 @@ export function useCoupleRoom() {
     });
     const unsubEvents = subscribeRoomEvents(activeRoomId, eventVersionRef.current, (event) => {
       if (event.version <= eventVersionRef.current) return;
-      eventVersionRef.current = event.version;
       const game = extractGameFromEvent(event);
       if (game) {
+        eventVersionRef.current = event.version;
         remoteGameRef.current = game;
         // Notify the screen when the payload arrives, independently of the room metadata.
         setLastEventVersion(event.version);
@@ -137,18 +136,22 @@ export function useCoupleRoom() {
   const syncGameToRoom = useCallback(
     async (game: GameState) => {
       if (!room?.roomId) return;
-      const canSync = role === 'host' || (role === 'partner' && isFeatureEnabled('enablePartnerControl'));
-      if (!canSync) return;
-      // Rules allow only host to write GAME_* events; partner control stays client-gated.
       if (role !== 'host') return;
       await pushRoomGameState(room.roomId, game);
     },
     [room?.roomId, role],
   );
 
+  const startAttempt = useRef<{ roomId: string; id: ReturnType<typeof crypto.randomUUID> } | null>(null);
   const signalGameStarted = useCallback(async () => {
-    if (!room?.roomId || role !== 'host') return;
-    await appendRoomEvent(room.roomId, 'GAME_STARTED', {});
+    if (!room?.roomId || role !== 'host') return false;
+    if (startAttempt.current?.roomId !== room.roomId) {
+      startAttempt.current = { roomId: room.roomId, id: crypto.randomUUID() };
+    }
+    const attempt = startAttempt.current;
+    const result = await appendRoomEvent(room.roomId, 'GAME_STARTED', {}, attempt.id);
+    if (result.ok && startAttempt.current === attempt) startAttempt.current = null;
+    return result.ok;
   }, [room?.roomId, role]);
 
   const consumeRemoteGame = useCallback((): GameState | null => {
